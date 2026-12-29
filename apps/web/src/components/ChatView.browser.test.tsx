@@ -2037,7 +2037,17 @@ it("the Cite shortcut quotes HTML preview text when the last input in the chat w
   await expect.element(page.getByPlaceholder("Add an optional comment...")).toBeVisible();
 });
 
-const reviewProviders = [
+const astraSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.3-astra" };
+const reviewSettings = {
+  providerInstances: { cursor: { driver: "cursor", enabled: true, config: {} } },
+};
+const neonProvider = {
+  ...CODEX_PROVIDER,
+  instanceId: "cursor",
+  driver: "cursor",
+  models: [{ slug: "gemini-4-neon", name: "Gemini 4 Neon", isCustom: false, capabilities: null }],
+};
+const parentAndOpusProviders = [
   {
     ...CLAUDE_PROVIDER,
     models: [
@@ -2049,21 +2059,23 @@ const reviewProviders = [
     ...CODEX_PROVIDER,
     models: [
       ...CODEX_PROVIDER.models,
-      { ...CODEX_PROVIDER.models[0]!, slug: "gpt-6.3-astra", name: "GPT-6.3 Astra" },
+      { ...CODEX_PROVIDER.models[0]!, slug: astraSelection.model, name: "GPT-6.3 Astra" },
     ],
   },
 ];
+const reviewProviders = [...parentAndOpusProviders, neonProvider];
 
 it.each([
   ["Opus 5.6", CLAUDE_PROVIDER.instanceId, "claude-opus-5-6"],
-  ["Astra 6.3", CODEX_PROVIDER.instanceId, "gpt-6.3-astra"],
+  ["Gemini Neon", neonProvider.instanceId, "gemini-4-neon"],
 ])(
   "Review with %s starts a supervised side chat without sending the parent draft",
   async (label, instanceId, model) => {
     await page.viewport(1200, 780);
-    const thread = threadWithHistory(`review-${instanceId}`, 1);
+    const thread = threadWithHistory(`review-${instanceId}`, 1, astraSelection);
     using _environment = installFakeEnvironment([thread], {
       providers: reviewProviders,
+      settings: reviewSettings,
       acceptCommands: true,
     });
     await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
@@ -2105,17 +2117,18 @@ it.each([
 );
 
 it("Review with cannot substitute a different model or grant full access", async () => {
-  const thread = threadWithHistory("restricted-review", 1);
+  const thread = threadWithHistory("restricted-review", 1, astraSelection);
   using _environment = installFakeEnvironment([thread], {
+    settings: reviewSettings,
     providers: [
-      reviewProviders[0]!,
-      { ...reviewProviders[1]!, supportedRuntimeModes: ["full-access"] },
+      ...parentAndOpusProviders,
+      { ...neonProvider, supportedRuntimeModes: ["full-access"] },
     ],
     acceptCommands: true,
   });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   const row = page.getByRole("group", { name: "Review with" });
-  await expect.element(row.getByRole("button", { name: "Astra 6.3" })).toBeDisabled();
+  await expect.element(row.getByRole("button", { name: "Gemini Neon" })).toBeDisabled();
   await row.getByRole("button", { name: "Dismiss" }).click();
   await expect.element(row).not.toBeInTheDocument();
   expect(dispatchedCommands().some((c) => c.type === "thread.fork")).toBe(false);

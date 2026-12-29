@@ -19,7 +19,7 @@ export const REVIEW_PROMPT =
 // oxlint-disable t3code/no-untranslated-copy -- Model names and version numbers are the same across locales.
 const REVIEWERS = [
   { label: "Opus 5.6", driver: ProviderDriverKind.make("claudeAgent"), model: "claude-opus-5-6" },
-  { label: "Astra 6.3", driver: ProviderDriverKind.make("codex"), model: "gpt-6.3-astra" },
+  { label: "Gemini Neon", driver: ProviderDriverKind.make("cursor"), model: "gemini-4-neon" },
 ] as const;
 // oxlint-enable t3code/no-untranslated-copy
 
