@@ -21,6 +21,7 @@ import {
   sideChatHasStarted,
   sideChatTurnKey,
 } from "@t3tools/client-runtime/unconfirmed-side-chat-fork";
+import { startThreadReview } from "@t3tools/client-runtime/thread-review";
 import { useRef } from "react";
 
 import { newMessageId, newThreadId, randomUUID } from "~/lib/utils";
@@ -44,7 +45,11 @@ export type SideChatMessage = Pick<
 };
 
 /** What a new side chat starts with: a message it sends, or a prompt left unsent in its composer. */
-type SideChatStart = { readonly message?: SideChatMessage; readonly draft?: string };
+type SideChatStart = {
+  readonly message?: SideChatMessage;
+  readonly draft?: string;
+  readonly settings?: { runtimeMode: RuntimeMode; modelSelection: ModelSelection };
+};
 
 /**
  * Starts side chats from `threadRef`, or offers none when it is null. `open` forks the thread,
@@ -88,10 +93,10 @@ export function useSideChat(input: {
     reuseUnconfirmed = true,
   ): Promise<boolean> => {
     const { message, draft } = content;
-    const { runtimeMode, modelSelection } = input.readSettings();
+    const { runtimeMode, modelSelection } = content.settings ?? input.readSettings();
     const readShell = (targetThreadId: ThreadId) =>
       readThreadShell(scopeThreadRef(threadRef.environmentId, targetThreadId));
-    const turnKey = message === undefined ? undefined : sideChatTurnKey(message);
+    const turnKey = message === undefined ? undefined : sideChatTurnKey(message, modelSelection);
     const reused = reuseUnconfirmed
       ? unconfirmedForks.readReusable(threadRef, readShell, turnKey)
       : null;
@@ -228,6 +233,9 @@ export function useSideChat(input: {
   return {
     available: input.threadRef !== null,
     open: useStableCallback((message?: SideChatMessage) => begin(message ? { message } : {})),
+    review: useStableCallback((model: ModelSelection) => {
+      if (input.threadRef) void startThreadReview(input.threadRef, model, begin);
+    }),
     openDraft: useStableCallback((draft: string) => {
       if (!input.threadRef || pendingRef.current) return false;
       void begin({ draft });

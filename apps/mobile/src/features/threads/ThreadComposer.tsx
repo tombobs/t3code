@@ -86,7 +86,13 @@ import { useProject, useProjects, useVisibleThreadShells } from "../../state/ent
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentScopeDenied } from "../../state/session";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  REVIEW_WITH,
+  startThreadReview,
+  reviewOptions,
+} from "@t3tools/client-runtime/thread-review";
+import { useStartSideChat } from "./useStartSideChat";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -937,6 +943,39 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     </>
   ) : null;
 
+  const startSideChat = useStartSideChat();
+  const reviewers =
+    props.offersSideChat &&
+    !props.activeThreadBusy &&
+    !isSubmissionLocked &&
+    props.connectionState === "connected" &&
+    props.selectedThread.latestRun !== null
+      ? reviewOptions(
+          workspaceConfig?.providers,
+          buildModelOptions(workspaceConfig, null, undefined, props.selectedThread.projectId),
+        )
+      : [];
+  const reviewControl =
+    reviewers.length > 0 ? (
+      <Menu
+        accessibilityLabel={messages(REVIEW_WITH)}
+        actions={reviewers.map((option) => ({
+          id: option.key,
+          title: option.label,
+          subtitle: option.providerLabel,
+        }))}
+        onPressAction={({ nativeEvent }) => {
+          const option = reviewers.find((item) => item.key === nativeEvent.event);
+          if (!option) return;
+          const source = scopeThreadRef(props.environmentId, props.selectedThread.id);
+          void startThreadReview(source, option.selection, ({ message, settings }) =>
+            startSideChat(source, message, settings),
+          );
+        }}
+      >
+        <ComposerInlineControl static icon="eye" label={messages(REVIEW_WITH)} iconOnly />
+      </Menu>
+    ) : null;
   const modelControl = (
     // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
@@ -1350,6 +1389,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   entering={compactEditor.toolbarControlsEntering}
                 >
                   {compactControl}
+                  {reviewControl}
                   {modelControl}
                 </Animated.View>
                 <ComposerDictationButton

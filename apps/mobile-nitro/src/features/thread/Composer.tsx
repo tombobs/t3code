@@ -99,7 +99,7 @@ import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { useIOSChromePosture, usesLargeIOSComposerControls } from "../../ui/chromePosture.ts";
 
 import { openModelPicker, useModelSummary, useThreadPicks } from "../modelPicker/ModelPicker.tsx";
-import { isModelSelectionUnavailable } from "../modelPicker/modelOptions.ts";
+import { buildModelOptions, isModelSelectionUnavailable } from "../modelPicker/modelOptions.ts";
 import { ProviderInstanceIcon } from "../modelPicker/ProviderIcon.tsx";
 import type { DetailRoutes } from "../../routes.ts";
 import {
@@ -167,6 +167,11 @@ import {
 } from "../../ui/ComposerEditor.tsx";
 import { useAppearanceTypography } from "../../ui/fonts.ts";
 import { Icon } from "../../ui/Icon.tsx";
+import {
+  REVIEW_WITH,
+  startThreadReview,
+  reviewOptions,
+} from "@t3tools/client-runtime/thread-review";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -1862,9 +1867,72 @@ export const Composer = memo(function Composer(props: {
         enabled={canOperate}
       />
     );
+  const reviewers =
+    local.sideChatUnavailableReason === null &&
+    props.onSend === undefined &&
+    local.hasReviewContext &&
+    local.handlesFork &&
+    connected &&
+    !workspaceBlocked &&
+    controls?.busy !== true &&
+    !sendInFlight &&
+    !dictating
+      ? reviewOptions(
+          picks.config?.providers,
+          buildModelOptions(picks.config, null, picks.projectId),
+        )
+      : [];
+  const reviewControl =
+    reviewers.length > 0 ? (
+      <View
+        layout={{ width: BUTTON, height: BUTTON, alignItems: "center", justifyContent: "center" }}
+      >
+        <Icon name="eye" size={17} color={theme.secondary} />
+        <MenuOverlay
+          accessibilityTitle={m(REVIEW_WITH)}
+          items={reviewers.map((option) => ({
+            id: option.key,
+            title: option.label,
+            subtitle: option.providerLabel,
+            group: option.providerKey,
+            on: false,
+          }))}
+          onSelect={(id) => {
+            const option = reviewers.find((item) => item.key === id);
+            if (!option) return;
+            void startThreadReview(
+              props.threadRef,
+              option.selection,
+              async ({ message, settings }) => {
+                const result = await startSideChat({
+                  source: props.threadRef,
+                  prompt: message.text,
+                  attachments: message.attachments,
+                  draftAttachments: message.draftAttachments,
+                  context: undefined,
+                  ...settings,
+                });
+                if (!navigation.isFocused()) return;
+                if (result._tag === "Failed") {
+                  if (result.message)
+                    void showAlert(m(msg("Side chat not started")), result.message);
+                  return;
+                }
+                navigation.push("Thread", {
+                  ...result.ref,
+                  title: m(msg("Side chat")),
+                  subtitle: "",
+                });
+              },
+            );
+          }}
+        />
+      </View>
+    ) : null;
   const trailingControls = (
     <>
       {compactControl}
+      {reviewControl}
       {/* The expanded row spells out the model, as apps/mobile's expanded toolbar does. */}
       <ModelChip threadRef={props.threadRef} compact={!expanded} summary={summary} />
       {expanded ? <View layout={{ flex: 1 }} /> : null}

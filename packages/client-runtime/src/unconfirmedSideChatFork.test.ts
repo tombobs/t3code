@@ -1,7 +1,9 @@
 import { CommandId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
-import { makeUnconfirmedSideChatForks } from "./unconfirmedSideChatFork.ts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { startThreadReview } from "./threadReview.ts";
+import { makeUnconfirmedSideChatForks, sideChatTurnKey } from "./unconfirmedSideChatFork.ts";
 
 it("keeps a new fork across a restart when the old fork's removal lands late", async () => {
   const stored = new Map<string, string>();
@@ -97,4 +99,26 @@ it("stores a new fork before it is sent while the old fork's removal is pending"
 
   const afterRestart = makeUnconfirmedSideChatForks(() => storage);
   expect(afterRestart.readReusable(parent, readShell)).toEqual(fork);
+});
+
+it("prevents duplicate review turns while starting, and keeps retries scoped to the reviewer", async () => {
+  const source = {
+    environmentId: EnvironmentId.make("environment"),
+    threadId: ThreadId.make("parent"),
+  };
+  const first = { instanceId: ProviderInstanceId.make("codex"), model: "first" };
+  const second = { ...first, model: "second" };
+  const pending = Promise.withResolvers<void>();
+  const keys: string[] = [];
+  const send: Parameters<typeof startThreadReview>[2] = ({ message, settings }) => {
+    keys.push(sideChatTurnKey(message, settings.modelSelection));
+    return pending.promise;
+  };
+  const started = startThreadReview(source, first, send);
+  const duplicate = startThreadReview(source, first, send);
+  expect(keys).toHaveLength(1);
+  pending.resolve();
+  await Promise.all([started, duplicate]);
+  await startThreadReview(source, second, send);
+  expect(new Set(keys).size).toBe(2);
 });

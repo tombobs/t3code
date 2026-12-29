@@ -86,7 +86,7 @@ export function useStartSideChat() {
       appAtomRegistry.get(
         environmentThreadShells.threadShellAtom(scopeThreadRef(source.environmentId, threadId)),
       );
-    const turnKey = sideChatTurnKey(message);
+    const turnKey = sideChatTurnKey(message, settings.modelSelection);
     const reused = reuseUnconfirmed
       ? unconfirmedForks.readReusable(source, readShell, turnKey)
       : null;

@@ -5,6 +5,8 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { REVIEW_PROMPT } from "./threadReview.ts";
 import { msg } from "gt-i18n";
 
 export const FORGET_SIDE_CHAT_ATTEMPT = msg("Forget this send attempt?");
@@ -42,14 +44,19 @@ export const sideChatHasStarted = (shell: {
 }) => shell.latestRun !== null || shell.latestUserMessageAt !== null;
 
 // Draft ids survive upload retries and change when the user replaces a file, even with identical metadata.
-export const sideChatTurnKey = (message: {
-  readonly text: string;
-  readonly attachments: ReadonlyArray<{ readonly id?: string | undefined }>;
-  readonly draftAttachments: ReadonlyArray<{ readonly id: string }>;
-  readonly context?: OrchestrationMessageContext | undefined;
-}) =>
+export const sideChatTurnKey = (
+  message: {
+    readonly text: string;
+    readonly attachments: ReadonlyArray<{ readonly id?: string | undefined }>;
+    readonly draftAttachments: ReadonlyArray<{ readonly id: string }>;
+    readonly context?: OrchestrationMessageContext | undefined;
+  },
+  model?: ModelSelection | null,
+) =>
   canonicalJsonDigest([
     message.text,
+    // Every review sends the same prompt. Only retry delivery to the chosen reviewer.
+    ...(message.text === REVIEW_PROMPT && model ? [model.instanceId, model.model] : []),
     message.draftAttachments.map(({ id }) => id),
     remapComposerContextAttachments(message.context, message.attachments, message.draftAttachments),
   ]);

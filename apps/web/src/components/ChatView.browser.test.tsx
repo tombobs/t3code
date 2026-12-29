@@ -2036,3 +2036,52 @@ it("the Cite shortcut quotes HTML preview text when the last input in the chat w
   // regression: #67468
   await expect.element(page.getByPlaceholder("Add an optional comment...")).toBeVisible();
 });
+
+it("Review with sends a separate approval-required turn and preserves the parent draft", async () => {
+  await page.viewport(1200, 780);
+  const thread = threadWithHistory("review", 1);
+  using _environment = installFakeEnvironment([thread], {
+    providers: [CLAUDE_PROVIDER, { ...CODEX_PROVIDER, supportedRuntimeModes: ["full-access"] }],
+    acceptCommands: true,
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
+  await userEvent.click(editor);
+  await insertText("unsent draft");
+  await page.getByRole("button", { name: "Review with" }).click();
+  const option = page.getByRole("menuitem", { name: /Opus/ });
+  await expect.element(option).toBeVisible();
+  await expect.element(page.getByRole("menuitem", { name: /GPT/ })).not.toBeInTheDocument();
+  await option.click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "message.dispatch",
+        text: expect.stringContaining("Independently review"),
+        modelSelection: expect.objectContaining({
+          instanceId: CLAUDE_PROVIDER.instanceId,
+          model: "claude-opus-4-6",
+        }),
+      }),
+    ),
+  );
+  const child = dispatchedCommands().find((c) => c.type === "message.dispatch")?.threadId;
+  expect(child).not.toBe(thread.id);
+  expect(dispatchedCommands()).toContainEqual(
+    expect.objectContaining({
+      type: "thread.runtime-mode.set",
+      threadId: child,
+      runtimeMode: "approval-required",
+    }),
+  );
+  expect(dispatchedCommands()).toContainEqual(
+    expect.objectContaining({
+      type: "thread.fork",
+      sourceThreadId: thread.id,
+      targetThreadId: child,
+      sideChat: true,
+    }),
+  );
+  await expect.element(editor).toHaveTextContent("unsent draft");
+});
