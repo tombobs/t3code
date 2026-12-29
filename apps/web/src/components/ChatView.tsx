@@ -399,6 +399,7 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
+import { ThreadReviewOffer } from "./chat/ThreadReviewOffer";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -4521,6 +4522,23 @@ export default function ChatView(props: ChatViewProps) {
                       threadRef={activeThreadRef}
                       onOpenThread={onOpenRelatedThreadStable}
                     />
+                    {sideChat.available &&
+                    sideChatDisabledReason === null &&
+                    canRunThreadCommand &&
+                    !isWorking &&
+                    !isCompacting &&
+                    !threadDetailLoading &&
+                    !missingWorkspace &&
+                    activeThread.latestRun != null ? (
+                      <ThreadReviewOffer
+                        key={activeThread.latestRun.runId}
+                        entries={providerInstanceEntries}
+                        settings={settings}
+                        current={activeThread.modelSelection}
+                        policy={serverConfig?.managedPolicy}
+                        onReview={sideChat.review}
+                      />
+                    ) : null}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host

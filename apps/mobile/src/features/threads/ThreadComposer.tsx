@@ -41,7 +41,8 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { Keyboard, Platform, View } from "react-native";
+import { ProviderIcon } from "../../components/ProviderIcon";
+import { Keyboard, Platform, Pressable, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -86,7 +87,13 @@ import { useProject, useProjects, useVisibleThreadShells } from "../../state/ent
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentScopeDenied } from "../../state/session";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  REVIEW_WITH,
+  startThreadReview,
+  reviewOptions,
+} from "@t3tools/client-runtime/thread-review";
+import { useStartSideChat } from "./useStartSideChat";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -937,6 +944,24 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     </>
   ) : null;
 
+  const startSideChat = useStartSideChat();
+  const [dismissedReview, dismissReview] = useState<string | null>(null);
+  const reviewRun = props.selectedThread.latestRun?.runId;
+  const reviewers =
+    props.offersSideChat &&
+    !props.activeThreadBusy &&
+    !isSubmissionLocked &&
+    props.connectionState === "connected" &&
+    !showsCommandMenu &&
+    !showDictationLevel &&
+    reviewRun &&
+    dismissedReview !== reviewRun
+      ? reviewOptions(
+          workspaceConfig?.providers,
+          buildModelOptions(workspaceConfig, null, undefined, props.selectedThread.projectId),
+          currentModelSelection,
+        )
+      : [];
   const modelControl = (
     // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
@@ -1084,6 +1109,46 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           />
         ) : null}
 
+        {reviewers.length && reviewRun ? (
+          <View className="mb-1 flex-row items-center gap-1.5 px-1">
+            <Text className="shrink text-xs text-muted-foreground" numberOfLines={1}>
+              {messages(REVIEW_WITH)}
+            </Text>
+            {reviewers.map(({ label, driver, selection }) => (
+              <Pressable
+                key={driver}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                disabled={!selection}
+                hitSlop={{ top: 6, bottom: 6 }}
+                className="h-8 flex-row items-center gap-1 rounded-full border border-border bg-card px-2 active:opacity-70 disabled:opacity-50"
+                onPress={() => {
+                  if (!selection) return;
+                  const source = scopeThreadRef(props.environmentId, props.selectedThread.id);
+                  void startThreadReview(source, selection, ({ message, settings }) =>
+                    startSideChat(source, message, settings),
+                  );
+                }}
+              >
+                <ProviderIcon provider={driver} size={14} />
+                <Text className="text-xs font-medium text-foreground">{label}</Text>
+              </Pressable>
+            ))}
+            <Pressable
+              accessibilityLabel={gt`Dismiss`}
+              accessibilityRole="button"
+              onPress={() => dismissReview(reviewRun)}
+              className="size-10 items-center justify-center active:opacity-70"
+            >
+              <SymbolView
+                name="xmark"
+                size={13}
+                tintColorClassName="accent-muted-foreground"
+                type="monochrome"
+              />
+            </Pressable>
+          </View>
+        ) : null}
         <ComposerSurface
           animateLayout={false}
           style={{

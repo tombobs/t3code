@@ -133,6 +133,7 @@
     "./linked-thread": "./src/linkedThread.ts",
     "./side-thread": "./src/sideThread.ts",
     "./thread-origin": "./src/threadOrigin.ts",
+    "./thread-review": "./src/threadReview.ts",
     "./unconfirmed-side-chat-fork": "./src/unconfirmedSideChatFork.ts",
     "./scheduled-task-draft-rebase": "./src/scheduledTaskDraftRebase.ts",
     "./scheduled-task-webhook": "./src/scheduledTaskWebhook.ts",

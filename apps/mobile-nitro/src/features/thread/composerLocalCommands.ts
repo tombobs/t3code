@@ -134,6 +134,7 @@ export function useComposerLocalCommands(
     modelSelection: picks.selection,
     runtimeMode: picks.runtimeMode,
     sideChatUnavailableReason,
+    reviewRun: shell?.latestRun?.runId,
     handlesFork,
     forkLatest: forkTarget && !busy ? forkLatest : undefined,
     offersFreshSession:
@@ -208,7 +209,7 @@ export async function startSideChat(
   const { environmentId } = input.source;
   const readShell = (threadId: ThreadId) =>
     appAtomRegistry.get(environmentThreadShells.threadShellAtom({ environmentId, threadId }));
-  const turnKey = sideChatTurnKey({ ...input, text: input.prompt });
+  const turnKey = sideChatTurnKey({ ...input, text: input.prompt }, input.modelSelection);
   const reused = reuseUnconfirmed
     ? unconfirmedForks.readReusable(input.source, readShell, turnKey)
     : null;
