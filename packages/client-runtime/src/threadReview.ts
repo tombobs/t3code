@@ -1,5 +1,9 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
+  defaultInstanceIdForDriver,
+  ProviderDriverKind,
+} from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { isProviderSnapshotPickerReady } from "./state/providerInstanceDisplay.ts";
 import { msg } from "gt-i18n";
@@ -12,38 +16,43 @@ export const REVIEW_PROMPT =
   "Report concrete issues in order of severity, with evidence and file locations where applicable. " +
   "If you find no issues, say so and mention any gaps in verification.";
 
-// Take the client's visible model list as the starting point. A review must never
-// fall back to a provider's less restrictive permission mode.
-export function reviewModelFilter(provider: ServerProvider) {
-  if (
-    provider.availability === "unavailable" ||
-    !isProviderSnapshotPickerReady(provider) ||
-    provider.supportedRuntimeModes?.includes("approval-required") === false
-  )
-    return null;
-  const blocked = new Set(provider.updateRequiredModels?.map((model) => model.slug));
-  const unavailable = new Set(
-    provider.subProviders
-      ?.filter((group) => group.unavailableReason !== undefined)
-      .map((group) => group.name),
-  );
-  if (unavailable.size > 0) {
-    for (const model of provider.models) {
-      if (model.subProvider && unavailable.has(model.subProvider)) blocked.add(model.slug);
-    }
-  }
-  return (slug: string) => !blocked.has(slug);
-}
+// oxlint-disable t3code/no-untranslated-copy -- Model names and version numbers are the same across locales.
+const REVIEWERS = [
+  { label: "Opus 5.6", driver: ProviderDriverKind.make("claudeAgent"), model: "claude-opus-5-6" },
+  { label: "Astra 6.3", driver: ProviderDriverKind.make("codex"), model: "gpt-6.3-astra" },
+] as const;
+// oxlint-enable t3code/no-untranslated-copy
 
-/** The native menus use each client's existing project and visibility filters. */
-export function reviewOptions<T extends { readonly selection: ModelSelection }>(
+/** Only offer exact matches in the client's visible catalog. Prefer the thread's
+ * account, then the driver's default account, without duplicating a button. */
+export function reviewOptions(
   providers: readonly ServerProvider[] | undefined,
-  options: readonly T[],
+  options: readonly { readonly selection: ModelSelection }[],
+  current: ModelSelection | null,
 ) {
-  const eligible = new Map(
-    providers?.map((provider) => [provider.instanceId, reviewModelFilter(provider)]),
-  );
-  return options.filter(({ selection }) => eligible.get(selection.instanceId)?.(selection.model));
+  const choices = REVIEWERS.map(({ label, driver, model }) => {
+    const matches = options.filter(({ selection }) => {
+      if (selection.model !== model) return false;
+      const provider = providers?.find((p) => p.instanceId === selection.instanceId);
+      if (provider?.driver !== driver) return false;
+      const subProvider = provider.models.find((item) => item.slug === model)?.subProvider;
+      return (
+        !provider.subProviders?.some(
+          (group) => group.name === subProvider && group.unavailableReason !== undefined,
+        ) &&
+        provider.availability !== "unavailable" &&
+        isProviderSnapshotPickerReady(provider) &&
+        provider.supportedRuntimeModes?.includes("approval-required") !== false &&
+        !provider.updateRequiredModels?.some((item) => item.slug === model)
+      );
+    });
+    const match =
+      matches.find((item) => item.selection.instanceId === current?.instanceId) ??
+      matches.find((item) => item.selection.instanceId === defaultInstanceIdForDriver(driver)) ??
+      matches[0];
+    return { label, driver, selection: match?.selection ?? null };
+  });
+  return choices.some((choice) => choice.selection) ? choices : [];
 }
 
 function reviewRequest(modelSelection: ModelSelection) {

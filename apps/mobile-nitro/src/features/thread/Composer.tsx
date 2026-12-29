@@ -100,7 +100,7 @@ import { useIOSChromePosture, usesLargeIOSComposerControls } from "../../ui/chro
 
 import { openModelPicker, useModelSummary, useThreadPicks } from "../modelPicker/ModelPicker.tsx";
 import { buildModelOptions, isModelSelectionUnavailable } from "../modelPicker/modelOptions.ts";
-import { ProviderInstanceIcon } from "../modelPicker/ProviderIcon.tsx";
+import { ProviderIcon, ProviderInstanceIcon } from "../modelPicker/ProviderIcon.tsx";
 import type { DetailRoutes } from "../../routes.ts";
 import {
   addPastedImages,
@@ -1867,10 +1867,14 @@ export const Composer = memo(function Composer(props: {
         enabled={canOperate}
       />
     );
+  const [dismissedReview, dismissReview] = useState<string | null>(null);
+  const reviewRun = local.reviewRun;
   const reviewers =
     local.sideChatUnavailableReason === null &&
     props.onSend === undefined &&
-    local.hasReviewContext &&
+    reviewRun &&
+    dismissedReview !== reviewRun &&
+    trigger === null &&
     local.handlesFork &&
     connected &&
     !workspaceBlocked &&
@@ -1880,59 +1884,12 @@ export const Composer = memo(function Composer(props: {
       ? reviewOptions(
           picks.config?.providers,
           buildModelOptions(picks.config, null, picks.projectId),
+          picks.stored,
         )
       : [];
-  const reviewControl =
-    reviewers.length > 0 ? (
-      <View
-        layout={{ width: BUTTON, height: BUTTON, alignItems: "center", justifyContent: "center" }}
-      >
-        <Icon name="eye" size={17} color={theme.secondary} />
-        <MenuOverlay
-          accessibilityTitle={m(REVIEW_WITH)}
-          items={reviewers.map((option) => ({
-            id: option.key,
-            title: option.label,
-            subtitle: option.providerLabel,
-            group: option.providerKey,
-            on: false,
-          }))}
-          onSelect={(id) => {
-            const option = reviewers.find((item) => item.key === id);
-            if (!option) return;
-            void startThreadReview(
-              props.threadRef,
-              option.selection,
-              async ({ message, settings }) => {
-                const result = await startSideChat({
-                  source: props.threadRef,
-                  prompt: message.text,
-                  attachments: message.attachments,
-                  draftAttachments: message.draftAttachments,
-                  context: undefined,
-                  ...settings,
-                });
-                if (!navigation.isFocused()) return;
-                if (result._tag === "Failed") {
-                  if (result.message)
-                    void showAlert(m(msg("Side chat not started")), result.message);
-                  return;
-                }
-                navigation.push("Thread", {
-                  ...result.ref,
-                  title: m(msg("Side chat")),
-                  subtitle: "",
-                });
-              },
-            );
-          }}
-        />
-      </View>
-    ) : null;
   const trailingControls = (
     <>
       {compactControl}
-      {reviewControl}
       {/* The expanded row spells out the model, as apps/mobile's expanded toolbar does. */}
       <ModelChip threadRef={props.threadRef} compact={!expanded} summary={summary} />
       {expanded ? <View layout={{ flex: 1 }} /> : null}
@@ -2166,6 +2123,79 @@ export const Composer = memo(function Composer(props: {
           {message}
         </Text>
       )}
+      {reviewers.length && reviewRun ? (
+        <View layout={{ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 4 }}>
+          <Text fontSize={12} color={theme.muted} numberOfLines={1} layout={{ flexShrink: 1 }}>
+            {m(REVIEW_WITH)}
+          </Text>
+          {reviewers.map(({ label, driver, selection }) => (
+            <Pressable
+              key={driver}
+              accessibilityTitle={label}
+              disabled={!selection}
+              layout={{ height: 44, justifyContent: "center" }}
+              onPress={() => {
+                if (!selection) return;
+                void startThreadReview(
+                  props.threadRef,
+                  selection,
+                  async ({ message, settings }) => {
+                    const result = await startSideChat({
+                      source: props.threadRef,
+                      prompt: message.text,
+                      attachments: message.attachments,
+                      draftAttachments: message.draftAttachments,
+                      context: undefined,
+                      ...settings,
+                    });
+                    if (!navigation.isFocused()) return;
+                    if (result._tag === "Failed") {
+                      if (result.message)
+                        void showAlert(m(msg("Side chat not started")), result.message);
+                      return;
+                    }
+                    navigation.push("Thread", {
+                      ...result.ref,
+                      title: m(msg("Side chat")),
+                      subtitle: "",
+                    });
+                  },
+                );
+              }}
+            >
+              <View
+                style={{
+                  cornerRadius: 16,
+                  borderColor: theme.composerBorder,
+                  background: theme.composerSurface,
+                  opacity: selection ? 1 : 0.5,
+                }}
+                layout={{
+                  height: 32,
+                  borderWidth: 1,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 4,
+                  paddingLeft: 8,
+                  paddingRight: 8,
+                }}
+              >
+                <ProviderIcon driver={driver} size={14} />
+                <Text fontSize={12} color={theme.foreground}>
+                  {label}
+                </Text>
+              </View>
+            </Pressable>
+          ))}
+          <Pressable
+            accessibilityTitle={m(msg("Dismiss"))}
+            onPress={() => dismissReview(reviewRun)}
+            layout={{ width: 40, height: 44, alignItems: "center", justifyContent: "center" }}
+          >
+            <Icon name="xmark" size={13} color={theme.secondary} />
+          </Pressable>
+        </View>
+      ) : null}
       <ComposerSurface radius={pillRadius}>
         {showAttachmentStrip ? (
           <View layout={{ paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 2 }}>

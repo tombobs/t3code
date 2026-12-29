@@ -2037,51 +2037,86 @@ it("the Cite shortcut quotes HTML preview text when the last input in the chat w
   await expect.element(page.getByPlaceholder("Add an optional comment...")).toBeVisible();
 });
 
-it("Review with sends a separate approval-required turn and preserves the parent draft", async () => {
-  await page.viewport(1200, 780);
-  const thread = threadWithHistory("review", 1);
+const reviewProviders = [
+  {
+    ...CLAUDE_PROVIDER,
+    models: [
+      ...CLAUDE_PROVIDER.models,
+      { ...CLAUDE_PROVIDER.models[0]!, slug: "claude-opus-5-6", name: "Claude Opus 5.6" },
+    ],
+  },
+  {
+    ...CODEX_PROVIDER,
+    models: [
+      ...CODEX_PROVIDER.models,
+      { ...CODEX_PROVIDER.models[0]!, slug: "gpt-6.3-astra", name: "GPT-6.3 Astra" },
+    ],
+  },
+];
+
+it.each([
+  ["Opus 5.6", CLAUDE_PROVIDER.instanceId, "claude-opus-5-6"],
+  ["Astra 6.3", CODEX_PROVIDER.instanceId, "gpt-6.3-astra"],
+])(
+  "Review with %s starts a supervised side chat without sending the parent draft",
+  async (label, instanceId, model) => {
+    await page.viewport(1200, 780);
+    const thread = threadWithHistory(`review-${instanceId}`, 1);
+    using _environment = installFakeEnvironment([thread], {
+      providers: reviewProviders,
+      acceptCommands: true,
+    });
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    const row = page.getByRole("group", { name: "Review with" });
+    await expect.element(row).toBeVisible();
+    await expect.element(row.getByRole("button")).toHaveLength(3);
+    const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
+    await userEvent.click(editor);
+    await insertText("unsent draft");
+    await row.getByRole("button", { name: label }).click();
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toContainEqual(
+        expect.objectContaining({
+          type: "message.dispatch",
+          text: expect.stringContaining("Independently review"),
+          modelSelection: expect.objectContaining({ instanceId, model }),
+        }),
+      ),
+    );
+    const child = dispatchedCommands().find((c) => c.type === "message.dispatch")?.threadId;
+    expect(child).not.toBe(thread.id);
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "thread.runtime-mode.set",
+        threadId: child,
+        runtimeMode: "approval-required",
+      }),
+    );
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "thread.fork",
+        sourceThreadId: thread.id,
+        targetThreadId: child,
+        sideChat: true,
+      }),
+    );
+    await expect.element(editor).toHaveTextContent("unsent draft");
+  },
+);
+
+it("Review with cannot substitute a different model or grant full access", async () => {
+  const thread = threadWithHistory("restricted-review", 1);
   using _environment = installFakeEnvironment([thread], {
-    providers: [CLAUDE_PROVIDER, { ...CODEX_PROVIDER, supportedRuntimeModes: ["full-access"] }],
+    providers: [
+      reviewProviders[0]!,
+      { ...reviewProviders[1]!, supportedRuntimeModes: ["full-access"] },
+    ],
     acceptCommands: true,
   });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
-  await userEvent.click(editor);
-  await insertText("unsent draft");
-  await page.getByRole("button", { name: "Review with" }).click();
-  const option = page.getByRole("menuitem", { name: /Opus/ });
-  await expect.element(option).toBeVisible();
-  await expect.element(page.getByRole("menuitem", { name: /GPT/ })).not.toBeInTheDocument();
-  await option.click();
-  await vi.waitFor(() =>
-    expect(dispatchedCommands()).toContainEqual(
-      expect.objectContaining({
-        type: "message.dispatch",
-        text: expect.stringContaining("Independently review"),
-        modelSelection: expect.objectContaining({
-          instanceId: CLAUDE_PROVIDER.instanceId,
-          model: "claude-opus-4-6",
-        }),
-      }),
-    ),
-  );
-  const child = dispatchedCommands().find((c) => c.type === "message.dispatch")?.threadId;
-  expect(child).not.toBe(thread.id);
-  expect(dispatchedCommands()).toContainEqual(
-    expect.objectContaining({
-      type: "thread.runtime-mode.set",
-      threadId: child,
-      runtimeMode: "approval-required",
-    }),
-  );
-  expect(dispatchedCommands()).toContainEqual(
-    expect.objectContaining({
-      type: "thread.fork",
-      sourceThreadId: thread.id,
-      targetThreadId: child,
-      sideChat: true,
-    }),
-  );
-  await expect.element(editor).toHaveTextContent("unsent draft");
+  const row = page.getByRole("group", { name: "Review with" });
+  await expect.element(row.getByRole("button", { name: "Astra 6.3" })).toBeDisabled();
+  await row.getByRole("button", { name: "Dismiss" }).click();
+  await expect.element(row).not.toBeInTheDocument();
+  expect(dispatchedCommands().some((c) => c.type === "thread.fork")).toBe(false);
 });

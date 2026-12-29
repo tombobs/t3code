@@ -134,7 +134,7 @@ export function useComposerLocalCommands(
     modelSelection: picks.selection,
     runtimeMode: picks.runtimeMode,
     sideChatUnavailableReason,
-    hasReviewContext: shell?.latestRun != null,
+    reviewRun: shell?.latestRun?.runId,
     handlesFork,
     forkLatest: forkTarget && !busy ? forkLatest : undefined,
     offersFreshSession:
